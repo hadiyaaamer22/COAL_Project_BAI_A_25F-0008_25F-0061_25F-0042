@@ -365,7 +365,383 @@ FillRect:
     pop bp
     ret 10
 
-; Temporary Module 2 entry point
+; Phase 1 - Module 3
+; Level Map and Tile Drawing
+; Derived from supplied Mario Engine source
+
+map_original:
+
+    ; Row 0
+    times 60 db TILE_SKY
+
+    ; Row 1
+    times 60 db TILE_SKY
+
+    ; Row 2
+    times 55 db 0
+    db 12,0,0,0,0
+
+    ; Row 3
+    db 0,0,0,0,0,0,0,0,0,0,0,0,11,11,11,0,0,0,0,0
+    db 0,0,0,0,0,0,2,2,3,2,0,0,0,0,0,0,0,0,0,0
+    db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,12,0,0,0,0
+
+    ; Row 4
+    times 55 db 0
+    db 12,0,0,0,0
+
+    ; Row 5
+    times 52 db 0
+    db 10,0,0,12,0,0,0,0
+
+    ; Row 6
+    db 0,0,0,0,0,0,3,0,0,2,4,2,3,2,0,0,0,0,0,0
+    db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,11,0,0,0,0
+    db 0,0,0,0,0,0,0,0,0,0,0,10,10,0,0,12,0,0,0,0
+
+    ; Row 7
+    db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    db 0,0,6,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    db 0,0,0,0,0,0,0,0,0,0,0,10,10,10,0,12,0,0,0,0
+
+    ; Row 8
+    db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,7,0,0
+    db 0,0,8,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,7
+    db 0,0,0,0,0,0,0,0,0,10,10,10,10,0,0,12,0,0,0,0
+
+    ; Row 9
+    db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,9,0,0
+    db 0,0,8,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,9
+    db 0,0,0,0,0,0,0,0,0,10,10,10,10,10,0,0,10,0,0,0
+
+    ; Row 10
+    times 26 db TILE_GROUND
+    db TILE_SKY, TILE_SKY
+    times 16 db TILE_GROUND
+    db TILE_SKY, TILE_SKY
+    times 14 db TILE_GROUND
+
+    ; Row 11
+    times 26 db TILE_GROUND
+    db TILE_SKY, TILE_SKY
+    times 16 db TILE_GROUND
+    db TILE_SKY, TILE_SKY
+    times 14 db TILE_GROUND
+
+map_working:
+    times MAP_COLS*MAP_ROWS db 0
+
+ResetMap:
+    push ax
+    push cx
+    push si
+    push di
+    push es
+
+    push ds
+    pop es
+
+    mov si, map_original
+    mov di, map_working
+    mov cx, MAP_COLS*MAP_ROWS
+
+    cld
+    rep movsb
+
+    pop es
+    pop di
+    pop si
+    pop cx
+    pop ax
+    ret
+
+IsSolidTile:
+    cmp al, TILE_GROUND
+    jb .passable
+    cmp al, TILE_STAIR
+    ja .passable
+
+    stc
+    ret
+
+.passable:
+    clc
+    ret
+
+DrawBox:
+    push ax
+    xor ah, ah
+
+    push bx
+    push dx
+    push cx
+    push si
+    push ax
+
+    call FillRect
+
+    pop ax
+    ret
+
+DrawOutlinedBox:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    push ax
+
+    mov cx, 16
+    mov si, 16
+    mov al, 0
+    call DrawBox
+
+    pop ax
+
+    inc bx
+    inc dx
+    mov cx, 14
+    mov si, 14
+    call DrawBox
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+tile_draw_table:
+    dw DrawTile.t_sky
+    dw DrawTile.t_ground
+    dw DrawTile.t_brick
+    dw DrawTile.t_qblock
+    dw DrawTile.t_qblock
+    dw DrawTile.t_empty
+    dw DrawTile.t_pipe_top
+    dw DrawTile.t_pipe_top
+    dw DrawTile.t_pipe_body
+    dw DrawTile.t_pipe_body
+    dw DrawTile.t_stair
+    dw DrawTile.t_coin
+    dw DrawTile.t_flag
+
+DrawTile:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    cmp bx, -16
+    jle near .dt_done
+    cmp bx, SCREEN_W
+    jge near .dt_done
+
+    xor ah, ah
+    cmp ax, TILE_FLAG
+    ja near .t_sky
+
+    mov si, ax
+    shl si, 1
+    jmp [tile_draw_table+si]
+
+.t_sky:
+    mov cx, 16
+    mov si, 16
+    mov al, COL_SKY
+    call DrawBox
+    jmp .dt_done
+
+.t_ground:
+    mov cx, 16
+    mov si, 16
+    mov al, COL_GROUND
+    call DrawBox
+
+    mov cx, 16
+    mov si, 4
+    mov al, COL_PIPE
+    call DrawBox
+
+    mov cx, 16
+    mov si, 1
+    mov al, 0
+    call DrawBox
+    jmp .dt_done
+
+.t_brick:
+    mov al, COL_BRICK
+    call DrawOutlinedBox
+    jmp .dt_done
+
+.t_qblock:
+    mov al, 14
+    call DrawOutlinedBox
+
+    add bx, 6
+    add dx, 4
+    mov cx, 4
+    mov si, 2
+    mov al, COL_GROUND
+    call DrawBox
+
+    add bx, 2
+    add dx, 2
+    mov cx, 2
+    mov si, 3
+    call DrawBox
+
+    add dx, 4
+    mov cx, 2
+    mov si, 2
+    call DrawBox
+
+    jmp .dt_done
+
+.t_empty:
+    mov al, COL_GROUND
+    call DrawOutlinedBox
+    jmp .dt_done
+
+.t_pipe_top:
+    mov al, COL_PIPE
+    call DrawOutlinedBox
+    jmp .dt_done
+
+.t_pipe_body:
+    mov cx, 16
+    mov si, 16
+    mov al, COL_SKY
+    call DrawBox
+
+    add bx, 1
+    mov cx, 14
+    mov si, 16
+    mov al, 0
+    call DrawBox
+
+    add bx, 1
+    mov cx, 12
+    mov si, 16
+    mov al, COL_PIPE
+    call DrawBox
+    jmp .dt_done
+
+.t_stair:
+    mov al, 7
+    call DrawOutlinedBox
+    jmp .dt_done
+
+.t_coin:
+    mov cx, 16
+    mov si, 16
+    mov al, COL_SKY
+    call DrawBox
+
+    add bx, 5
+    add dx, 3
+    mov cx, 6
+    mov si, 10
+    mov al, 0
+    call DrawBox
+
+    add bx, 1
+    add dx, 1
+    mov cx, 4
+    mov si, 8
+    mov al, 14
+    call DrawBox
+    jmp .dt_done
+
+.t_flag:
+    mov cx, 16
+    mov si, 16
+    mov al, COL_SKY
+    call DrawBox
+
+    add bx, 7
+    mov cx, 2
+    mov si, 16
+    mov al, COL_TEXT
+    call DrawBox
+
+.dt_done:
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+RenderLevel:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    xor bx, bx
+    mov dx, VISIBLE_H
+    mov cx, SCREEN_W
+    mov si, 8
+    mov al, 0
+    call DrawBox
+
+    mov ax, [camera_x]
+    mov cx, ax
+    shr cx, 4
+    and ax, 0Fh
+    neg ax
+
+    mov [rl_start_x], ax
+    mov [rl_start_col], cx
+
+    mov di, 1
+
+.row_loop:
+    cmp di, MAP_ROWS
+    jge .rl_done
+
+    mov si, di
+    shl si, 6
+    mov ax, di
+    shl ax, 2
+    sub si, ax
+    add si, [rl_start_col]
+
+    mov dx, di
+    shl dx, 4
+
+    mov bx, [rl_start_x]
+    mov cx, VISIBLE_COLS+1
+
+.col_loop:
+    mov al, [map_working+si]
+    call DrawTile
+
+    inc si
+    add bx, TILE_SIZE
+    loop .col_loop
+
+    inc di
+    jmp .row_loop
+
+.rl_done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+rl_start_x      dw 0
+rl_start_col    dw 0
+
+; Temporary Phase 1 entry point
 
 start:
     push cs
@@ -373,30 +749,63 @@ start:
     cld
 
     mov word [fb_seg], VIDEO_SEG
+
     call SetVideoMode
+    call ResetMap
 
+.show:
+    call RenderLevel
+
+    mov si, phase_palette
+    xor bx, bx
+    mov cx, 8
+
+.swatch:
+    xor ax, ax
+    mov al, [si]
+
+    push bx
     push 0
-    push 0
-    push SCREEN_W
-    push SCREEN_H
-    push COL_SKY
+    push 40
+    push HUD_HEIGHT
+    push ax
+
     call FillRect
 
-    push 100
-    push 70
-    push 120
-    push 60
-    push COL_PIPE
-    call FillRect
-
-    push 10
-    push 10
-    push COL_TEXT
-    call PutPixel
+    add bx, 40
+    inc si
+    loop .swatch
 
     xor ah, ah
     int 16h
 
+    cmp al, 27
+    je PhaseTestExit
+
+    cmp ah, SC_RIGHT
+    jne .left
+
+    cmp word [camera_x], CAMERA_MAX
+    jae .show
+
+    add word [camera_x], TILE_SIZE
+    mov byte [facing], 0
+    jmp .show
+
+.left:
+    cmp ah, SC_LEFT
+    jne .show
+
+    cmp word [camera_x], 0
+    je .show
+
+    sub word [camera_x], TILE_SIZE
+    mov byte [facing], 1
+    jmp .show
+
+phase_palette db COL_SKY,COL_GROUND,COL_BRICK,COL_PIPE,COL_HERO,COL_ENEMY,COL_TEXT,COL_HUD
+
+PhaseTestExit:
     call SetTextMode
 
     mov ax, 4C00h
