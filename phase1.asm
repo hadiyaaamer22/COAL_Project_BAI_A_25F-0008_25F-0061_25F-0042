@@ -224,18 +224,180 @@ stomp_points    dw 100,200,400,500,800,1000,2000,4000,5000,8000
 flag_points     dw 5000,2000,800,400,100
 flag_zone       db 0,0,0,0,1,2,3,3,4,4,4,4
 
-; Program initialization
+; Phase 1 - Module 2
+; Video Mode and Colours
+; Derived from supplied Mario Engine source
+
+SetVideoMode:
+    push ax
+    mov ax, 0013h
+    int 10h
+    pop ax
+    ret
+
+SetTextMode:
+    push ax
+    mov ax, 0003h
+    int 10h
+    pop ax
+    ret
+
+PutPixel:
+    push bp
+    mov bp, sp
+    push ax
+    push bx
+    push dx
+    push di
+    push es
+
+    mov bx, [bp+8]
+    mov dx, [bp+6]
+    mov al, [bp+4]
+
+    cmp bx, 0
+    jl .pp_done
+    cmp bx, SCREEN_W
+    jge .pp_done
+    cmp dx, 0
+    jl .pp_done
+    cmp dx, SCREEN_H
+    jge .pp_done
+
+    mov di, dx
+    shl di, 8
+    shl dx, 6
+    add di, dx
+    add di, bx
+
+    mov es, [fb_seg]
+    mov [es:di], al
+
+.pp_done:
+    pop es
+    pop di
+    pop dx
+    pop bx
+    pop ax
+    pop bp
+    ret 6
+
+FillRect:
+    push bp
+    mov bp, sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push es
+
+    mov bx, [bp+12]
+    mov dx, [bp+10]
+    mov si, [bp+8]
+    mov cx, [bp+6]
+    mov al, [bp+4]
+
+    cmp dx, SCREEN_H
+    jge near .fr_done
+    cmp dx, 0
+    jge .fr_chk_bot
+    add cx, dx
+    xor dx, dx
+
+.fr_chk_bot:
+    cmp cx, 0
+    jle near .fr_done
+    mov di, dx
+    add di, cx
+    cmp di, SCREEN_H
+    jle .fr_clip_x
+    mov cx, SCREEN_H
+    sub cx, dx
+
+.fr_clip_x:
+    cmp bx, SCREEN_W
+    jge near .fr_done
+    cmp bx, 0
+    jge .fr_chk_right
+    add si, bx
+    xor bx, bx
+
+.fr_chk_right:
+    cmp si, 0
+    jle near .fr_done
+    mov di, bx
+    add di, si
+    cmp di, SCREEN_W
+    jle .fr_draw
+    mov si, SCREEN_W
+    sub si, bx
+
+.fr_draw:
+    mov di, dx
+    shl di, 8
+    shl dx, 6
+    add di, dx
+    add di, bx
+
+    mov es, [fb_seg]
+    cld
+
+.fr_row:
+    push cx
+    push di
+    mov cx, si
+    rep stosb
+    pop di
+    pop cx
+    add di, SCREEN_W
+    loop .fr_row
+
+.fr_done:
+    pop es
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 10
+
+; Temporary Module 2 entry point
 
 start:
     push cs
     pop ds
     cld
 
-    mov dx, phase1_msg
-    mov ah, 09h
-    int 21h
+    mov word [fb_seg], VIDEO_SEG
+    call SetVideoMode
+
+    push 0
+    push 0
+    push SCREEN_W
+    push SCREEN_H
+    push COL_SKY
+    call FillRect
+
+    push 100
+    push 70
+    push 120
+    push 60
+    push COL_PIPE
+    call FillRect
+
+    push 10
+    push 10
+    push COL_TEXT
+    call PutPixel
+
+    xor ah, ah
+    int 16h
+
+    call SetTextMode
 
     mov ax, 4C00h
     int 21h
-
-phase1_msg db 'Module 1: Program skeleton ready.',13,10,'$'
