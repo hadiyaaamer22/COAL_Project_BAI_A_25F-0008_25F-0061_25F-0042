@@ -1194,6 +1194,70 @@ DrawEnemies:
     pop ax
     ret
 
+; Phase 2 - Module 5
+; Frame Buffer and Block Operations
+; Derived from supplied Mario Engine source
+
+FlipBackBuffer:
+    push ax
+    push cx
+    push si
+    push di
+    push ds
+    push es
+
+    mov ax,VIDEO_SEG
+    mov es,ax
+
+    mov ax,[fb_seg]
+    mov ds,ax
+
+    mov si,HUD_HEIGHT*SCREEN_W
+    mov di,si
+
+    mov cx,(VISIBLE_H-HUD_HEIGHT)*SCREEN_W/2
+
+    cld
+    rep movsw
+
+    pop es
+    pop ds
+    pop di
+    pop si
+    pop cx
+    pop ax
+    ret
+
+FlipFullBuffer:
+    push ax
+    push cx
+    push si
+    push di
+    push ds
+    push es
+
+    mov ax,VIDEO_SEG
+    mov es,ax
+
+    mov ax,[fb_seg]
+    mov ds,ax
+
+    xor si,si
+    xor di,di
+
+    mov cx,SCREEN_W*SCREEN_H/2
+
+    cld
+    rep movsw
+
+    pop es
+    pop ds
+    pop di
+    pop si
+    pop cx
+    pop ax
+    ret
+
 ; Temporary phase test entry point
 
 start:
@@ -1201,12 +1265,16 @@ start:
     pop ds
     cld
 
-    mov word [fb_seg],VIDEO_SEG
+    call PhaseTestBuffer
+    jnc .buffer_ready
+    jmp PhaseTestNoMemory
 
+.buffer_ready:
     call SetVideoMode
     call ResetMap
 
 .show:
+    call PhaseTestClear
     call RenderLevel
 
     mov ax,[camera_x]
@@ -1235,6 +1303,8 @@ start:
     inc si
     loop .swatch
 
+    call FlipFullBuffer
+
     xor ah,ah
     int 16h
 
@@ -1260,7 +1330,6 @@ start:
 
     sub word [camera_x],TILE_SIZE
     mov byte [facing],1
-
     jmp .show
 
 phase_palette:
@@ -1272,3 +1341,56 @@ PhaseTestExit:
 
     mov ax,4C00h
     int 21h
+
+PhaseTestBuffer:
+    mov ax,cs
+    add ax,1000h
+    jc .fail
+
+    mov [fb_seg],ax
+
+    add ax,0FA0h
+    jc .fail
+
+    cmp ax,[cs:2]
+    ja .fail
+
+    clc
+    ret
+
+.fail:
+    stc
+    ret
+
+PhaseTestClear:
+    push ax
+    push cx
+    push di
+    push es
+
+    mov es,[fb_seg]
+
+    xor di,di
+    xor ax,ax
+
+    mov cx,SCREEN_W*SCREEN_H/2
+
+    cld
+    rep stosw
+
+    pop es
+    pop di
+    pop cx
+    pop ax
+    ret
+
+PhaseTestNoMemory:
+    mov dx,phase_no_memory_msg
+    mov ah,09h
+    int 21h
+
+    mov ax,4C01h
+    int 21h
+
+phase_no_memory_msg:
+    db 'Not enough DOS memory for frame buffer.$'
