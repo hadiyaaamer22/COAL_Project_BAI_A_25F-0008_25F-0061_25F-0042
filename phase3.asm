@@ -1393,7 +1393,7 @@ IsKeyDown:
     ret
 
 ; Module 7 - Part B: Keyboard interrupt handling
-; Reorganized from the supplied Mario source.
+; Updated for keyboard and timer interrupts
 
 InstallHandlers:
     push ax
@@ -1403,8 +1403,15 @@ InstallHandlers:
 
     mov ax,3509h
     int 21h
+
     mov [old_int09],bx
     mov [old_int09+2],es
+
+    mov ax,3508h
+    int 21h
+
+    mov [old_int08],bx
+    mov [old_int08+2],es
 
     call ClearKeys
 
@@ -1412,6 +1419,10 @@ InstallHandlers:
 
     mov ax,2509h
     mov dx,KeyboardISR
+    int 21h
+
+    mov ax,2508h
+    mov dx,TimerISR
     int 21h
 
     sti
@@ -1475,7 +1486,50 @@ KeyboardISR:
     pop ax
     iret
 
-; Restore original keyboard interrupt
+; Module 8: Timer and Game Clock
+; Reorganized from the supplied Mario source
+
+TimerISR:
+    push ds
+
+    push cs
+    pop ds
+
+    inc word [tick_count]
+
+    pop ds
+
+    jmp far [cs:old_int08]
+
+WaitNextFrame:
+    push ax
+
+.spin:
+    hlt
+
+    mov ax,[tick_count]
+    cmp ax,[last_tick]
+    je .spin
+
+    mov [last_tick],ax
+
+    inc byte [sec_ticks]
+
+    cmp byte [sec_ticks],TICKS_PER_SEC
+    jb .wnf_done
+
+    mov byte [sec_ticks],0
+
+    cmp word [time_left],0
+    je .wnf_done
+
+    dec word [time_left]
+
+.wnf_done:
+    pop ax
+    ret
+
+; Restore original interrupt handlers
 
 RestoreHandlers:
     push ax
@@ -1488,6 +1542,12 @@ RestoreHandlers:
     mov ds,[cs:old_int09+2]
 
     mov ax,2509h
+    int 21h
+
+    mov dx,[cs:old_int08]
+    mov ds,[cs:old_int08+2]
+
+    mov ax,2508h
     int 21h
 
     sti
@@ -1517,7 +1577,7 @@ start:
     call DrawMario
 
 .loop:
-    hlt
+    call WaitNextFrame
 
     mov al,SC_ESC
     call IsKeyDown
@@ -1552,6 +1612,28 @@ start:
 
     cmp si,4
     jb .indicator
+
+    ; Timer activity indicator
+
+    push 160
+    push 0
+    push 160
+    push HUD_HEIGHT
+    push COL_HUD
+
+    call FillRect
+
+    mov ax,[tick_count]
+    and ax,007Fh
+    add ax,160
+
+    push ax
+    push 0
+    push 8
+    push HUD_HEIGHT
+    push COL_TEXT
+
+    call FillRect
 
     call FlipFullBuffer
     jmp .loop
@@ -1616,7 +1698,5 @@ PhaseTestNoMemory:
     mov ax,4C01h
     int 21h
 
-phase_no_memory_msg:
-    db 'Not enough DOS memory for frame buffer.$'
 phase_no_memory_msg:
     db 'Not enough DOS memory for frame buffer.$'
