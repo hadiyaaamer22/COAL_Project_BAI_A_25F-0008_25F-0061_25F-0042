@@ -1392,6 +1392,111 @@ IsKeyDown:
     pop bx
     ret
 
+; Module 7 - Part B: Keyboard interrupt handling
+; Reorganized from the supplied Mario source.
+
+InstallHandlers:
+    push ax
+    push bx
+    push dx
+    push es
+
+    mov ax,3509h
+    int 21h
+    mov [old_int09],bx
+    mov [old_int09+2],es
+
+    call ClearKeys
+
+    cli
+
+    mov ax,2509h
+    mov dx,KeyboardISR
+    int 21h
+
+    sti
+
+    pop es
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+KeyboardISR:
+    push ax
+    push bx
+    push ds
+
+    push cs
+    pop ds
+
+    in al,60h
+
+    cmp al,0E0h
+    jne .not_e0
+
+    mov byte [key_extended],1
+    jmp .eoi
+
+.not_e0:
+    mov byte [key_extended],0
+
+    test al,80h
+    jnz .key_released
+
+    xor bh,bh
+    mov bl,al
+    and bl,7Fh
+
+    mov byte [key_state+bx],1
+    jmp .eoi
+
+.key_released:
+    xor bh,bh
+    mov bl,al
+    and bl,7Fh
+
+    mov byte [key_state+bx],0
+
+.eoi:
+    in al,61h
+    mov ah,al
+    or al,80h
+    out 61h,al
+
+    mov al,ah
+    out 61h,al
+
+    mov al,20h
+    out 20h,al
+
+    pop ds
+    pop bx
+    pop ax
+    iret
+
+; Restore original keyboard interrupt
+
+RestoreHandlers:
+    push ax
+    push dx
+    push ds
+
+    cli
+
+    mov dx,[cs:old_int09]
+    mov ds,[cs:old_int09+2]
+
+    mov ax,2509h
+    int 21h
+
+    sti
+
+    pop ds
+    pop dx
+    pop ax
+    ret
+
 ; Temporary phase test entry point
 
 start:
@@ -1406,51 +1511,59 @@ start:
 .buffer_ready:
     call SetVideoMode
     call ResetMap
-
-.show:
+    call InstallHandlers
     call PhaseTestClear
     call RenderLevel
-
-    mov ax,[camera_x]
-    add ax,START_X
-    mov [mario_x],ax
-
     call DrawMario
+
+.loop:
+    hlt
+
+    mov al,SC_ESC
+    call IsKeyDown
+    jz .show_keys
+
+    jmp PhaseTestExit
+
+.show_keys:
+    xor si,si
+    xor bx,bx
+
+.indicator:
+    mov al,[phase_test_keys+si]
+    call IsKeyDown
+
+    mov ax,COL_HUD
+    jz .draw
+
+    mov ax,COL_TEXT
+
+.draw:
+    push bx
+    push 0
+    push 40
+    push HUD_HEIGHT
+    push ax
+
+    call FillRect
+
+    add bx,40
+    inc si
+
+    cmp si,4
+    jb .indicator
+
     call FlipFullBuffer
+    jmp .loop
 
-    xor ah,ah
-    int 16h
-
-    cmp al,27
-    je PhaseTestExit
-
-    cmp ah,SC_RIGHT
-    jne .left
-
-    cmp word [camera_x],CAMERA_MAX
-    jae .show
-
-    add word [camera_x],TILE_SIZE
-    mov byte [facing],0
-
-    jmp .show
-
-.left:
-    cmp ah,SC_LEFT
-    jne .show
-
-    cmp word [camera_x],0
-    je .show
-
-    sub word [camera_x],TILE_SIZE
-    mov byte [facing],1
-
-    jmp .show
+phase_test_keys:
+    db SC_LEFT,SC_RIGHT,SC_LSHIFT,SC_SPACE
 
 PhaseTestExit:
+    call RestoreHandlers
     call SetTextMode
 
-    mov ax,4c00h
+    mov ax,4C00h
     int 21h
 
 PhaseTestBuffer:
@@ -1460,7 +1573,7 @@ PhaseTestBuffer:
 
     mov [fb_seg],ax
 
-    add ax,0fa0h
+    add ax,0FA0h
     jc .fail
 
     cmp ax,[cs:2]
@@ -1500,8 +1613,10 @@ PhaseTestNoMemory:
     mov ah,09h
     int 21h
 
-    mov ax,4c01h
+    mov ax,4C01h
     int 21h
 
+phase_no_memory_msg:
+    db 'Not enough DOS memory for frame buffer.$'
 phase_no_memory_msg:
     db 'Not enough DOS memory for frame buffer.$'
