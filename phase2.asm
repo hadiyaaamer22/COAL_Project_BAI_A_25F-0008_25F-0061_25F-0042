@@ -1258,6 +1258,103 @@ FlipFullBuffer:
     pop ax
     ret
 
+; Phase 2 - Module 6
+; Camera and Scrolling
+; Derived from supplied Mario Engine source
+
+ScrollScreenLeft:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push ds
+    push es
+
+    mov ax,[fb_seg]
+    mov ds,ax
+    mov es,ax
+
+    mov di,HUD_HEIGHT*SCREEN_W
+    mov bx,VISIBLE_H-HUD_HEIGHT
+
+.shift_row:
+    mov si,di
+    add si,cx
+
+    push cx
+
+    mov dx,SCREEN_W
+    sub dx,cx
+    mov cx,dx
+
+    cld
+    rep movsb
+
+    pop cx
+
+    add di,cx
+    dec bx
+    jnz .shift_row
+
+    pop es
+    pop ds
+
+    mov ax,[camera_x]
+    mov cx,ax
+
+    shr cx,4
+    and ax,0fh
+    neg ax
+
+    add cx,VISIBLE_COLS-1
+    add ax,(VISIBLE_COLS-1)*TILE_SIZE
+
+    mov [rl_start_x],ax
+    mov [rl_start_col],cx
+
+    mov di,1
+
+.edge_row_loop:
+    cmp di,MAP_ROWS
+    jge .ssl_done
+
+    mov si,di
+    shl si,6
+
+    mov ax,di
+    shl ax,2
+    sub si,ax
+
+    add si,[rl_start_col]
+
+    mov dx,di
+    shl dx,4
+
+    mov bx,[rl_start_x]
+
+    mov al,[map_working+si]
+    call DrawTile
+
+    inc si
+    add bx,TILE_SIZE
+
+    mov al,[map_working+si]
+    call DrawTile
+
+    inc di
+    jmp .edge_row_loop
+
+.ssl_done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
 ; Temporary phase test entry point
 
 start:
@@ -1282,27 +1379,6 @@ start:
     mov [mario_x],ax
 
     call DrawMario
-
-    mov si,phase_palette
-    xor bx,bx
-    mov cx,8
-
-.swatch:
-    xor ax,ax
-    mov al,[si]
-
-    push bx
-    push 0
-    push 40
-    push HUD_HEIGHT
-    push ax
-
-    call FillRect
-
-    add bx,40
-    inc si
-    loop .swatch
-
     call FlipFullBuffer
 
     xor ah,ah
@@ -1319,6 +1395,7 @@ start:
 
     add word [camera_x],TILE_SIZE
     mov byte [facing],0
+
     jmp .show
 
 .left:
@@ -1330,16 +1407,13 @@ start:
 
     sub word [camera_x],TILE_SIZE
     mov byte [facing],1
-    jmp .show
 
-phase_palette:
-    db COL_SKY,COL_GROUND,COL_BRICK,COL_PIPE
-    db COL_HERO,COL_ENEMY,COL_TEXT,COL_HUD
+    jmp .show
 
 PhaseTestExit:
     call SetTextMode
 
-    mov ax,4C00h
+    mov ax,4c00h
     int 21h
 
 PhaseTestBuffer:
@@ -1349,7 +1423,7 @@ PhaseTestBuffer:
 
     mov [fb_seg],ax
 
-    add ax,0FA0h
+    add ax,0fa0h
     jc .fail
 
     cmp ax,[cs:2]
@@ -1389,7 +1463,7 @@ PhaseTestNoMemory:
     mov ah,09h
     int 21h
 
-    mov ax,4C01h
+    mov ax,4c01h
     int 21h
 
 phase_no_memory_msg:
