@@ -1531,27 +1531,16 @@ WaitNextFrame:
     push ax
 
 .spin:
-    hlt                         ; low-power CPU halt until next hardware interrupt
+    hlt
+
     mov ax, [tick_count]
     cmp ax, [last_tick]
-    je .spin                    ; wait until tick_count advances
+    je .spin
 
-    mov [last_tick], ax         ; record current tick
+    mov [last_tick], ax
 
-    ; Advance 1-second sub-counter
-    inc byte [sec_ticks]
-    cmp byte [sec_ticks], TICKS_PER_SEC
-    jb .wnf_done
-
-    mov byte [sec_ticks], 0
-    cmp word [time_left], 0
-    je .wnf_done
-    dec word [time_left]        ; count down 1 second on the level clock
-
-.wnf_done:
     pop ax
     ret
-
 ; Early dependency from Module 15: restore interrupt vectors
 ; Reorganized from the supplied Mario source.
 
@@ -2703,6 +2692,319 @@ AddCoinAndScore:
     pop dx
     pop ax
     ret
+; Module 13: Score, Health, Lives and HUD
+; Reorganized from the supplied Mario source.
+
+hud_dirty       db 1
+prev_hud_score  dw 0FFFFh
+prev_hud_coins  db 0FFh
+prev_hud_lives  db 0FFh
+
+str_hud_labels  db "SCORE       COINS   LIVES   TIME", 0
+
+; 5x7 Bitmap Font
+font_5x7:
+    db 00h,00h,00h,00h,00h,00h,00h
+    db 20h,20h,20h,20h,20h,00h,20h
+    times 13*7 db 00h
+    db 08h,10h,10h,20h,40h,40h,80h
+
+    ; Digits 0-9
+    db 70h,88h,98h,0A8h,0C8h,88h,70h
+    db 20h,60h,20h,20h,20h,20h,70h
+    db 70h,88h,08h,30h,40h,80h,0F8h
+    db 70h,88h,08h,30h,08h,88h,70h
+    db 10h,30h,50h,90h,0F8h,10h,10h
+    db 0F8h,80h,0F0h,08h,08h,88h,70h
+    db 30h,40h,80h,0F0h,88h,88h,70h
+    db 0F8h,08h,10h,20h,40h,40h,40h
+    db 70h,88h,88h,70h,88h,88h,70h
+    db 70h,88h,88h,78h,08h,10h,60h
+
+    times 7*7 db 00h
+
+    ; Alphabet A-Z
+    db 20h,50h,88h,88h,0F8h,88h,88h
+    db 0F0h,88h,88h,0F0h,88h,88h,0F0h
+    db 70h,88h,80h,80h,80h,88h,70h
+    db 0E0h,90h,88h,88h,88h,90h,0E0h
+    db 0F8h,80h,80h,0F0h,80h,80h,0F8h
+    db 0F8h,80h,80h,0F0h,80h,80h,80h
+    db 70h,88h,80h,0B8h,88h,88h,78h
+    db 88h,88h,88h,0F8h,88h,88h,88h
+    db 70h,20h,20h,20h,20h,20h,70h
+    db 38h,10h,10h,10h,10h,90h,60h
+    db 88h,90h,0A0h,0C0h,0A0h,90h,88h
+    db 80h,80h,80h,80h,80h,80h,0F8h
+    db 88h,0D8h,0A8h,0A8h,88h,88h,88h
+    db 88h,0C8h,0A8h,98h,88h,88h,88h
+    db 70h,88h,88h,88h,88h,88h,70h
+    db 0F0h,88h,88h,0F0h,80h,80h,80h
+    db 70h,88h,88h,88h,0A8h,90h,68h
+    db 0F0h,88h,88h,0F0h,0A0h,90h,88h
+    db 70h,88h,80h,70h,08h,88h,70h
+    db 0F8h,20h,20h,20h,20h,20h,20h
+    db 88h,88h,88h,88h,88h,88h,70h
+    db 88h,88h,88h,88h,88h,50h,20h
+    db 88h,88h,88h,0A8h,0A8h,0D8h,88h
+    db 88h,88h,50h,20h,50h,88h,88h
+    db 88h,88h,50h,20h,20h,20h,20h
+    db 0F8h,08h,10h,20h,40h,80h,0F8h
+
+
+; Initialize HUD variables
+InitUI:
+    mov byte [hud_dirty], 1
+    mov word [prev_hud_score], 0FFFFh
+    mov byte [prev_hud_coins], 0FFh
+    mov byte [prev_hud_lives], 0FFh
+    ret
+
+
+; Draw one character on the screen
+DrawChar8:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    sub al, 32
+    jb .dc_done
+
+    cmp al, 58
+    ja .dc_done
+
+    xor ah, ah
+
+    mov si, ax
+    shl si, 3
+    sub si, ax
+    add si, font_5x7
+
+    mov ch, 7
+
+.dc_row:
+    lodsb
+    mov ah, al
+
+    push bx
+    mov di, 5
+
+.dc_col:
+    shl ah, 1
+    jnc .dc_skip
+
+    xor al, al
+    mov al, cl
+
+    push bx
+    push dx
+    push ax
+    call PutPixel
+
+.dc_skip:
+    inc bx
+    dec di
+    jnz .dc_col
+
+    pop bx
+    inc dx
+    dec ch
+    jnz .dc_row
+
+.dc_done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+
+; Draw a complete text string
+DrawString:
+    push ax
+    push bx
+    push si
+
+.ds_loop:
+    lodsb
+    cmp al, 0
+    je .ds_done
+
+    call DrawChar8
+    add bx, 6
+    jmp .ds_loop
+
+.ds_done:
+    pop si
+    pop bx
+    pop ax
+    ret
+
+
+; Convert number into digits and display
+DrawNumber:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov cl, ch
+    xor ch, ch
+    mov di, cx
+
+    xor si, si
+    mov cx, 10
+
+.dn_div:
+    xor dx, dx
+    div cx
+
+    add dl, '0'
+    push dx
+
+    inc si
+    cmp si, di
+    jb .dn_div
+
+    mov cl, COL_TEXT
+    mov dx, 8
+
+.dn_print:
+    pop ax
+    call DrawChar8
+
+    add bx, 6
+
+    dec si
+    jnz .dn_print
+
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+
+; Update timer and HUD values
+UpdateTimerAndHUD:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    cmp byte [game_state], STATE_PLAYING
+    jne .chk_values
+
+    inc byte [sec_ticks]
+
+    cmp byte [sec_ticks], TICKS_PER_SEC
+    jb .chk_values
+
+    mov byte [sec_ticks], 0
+
+    cmp word [time_left], 0
+    je .time_up
+
+    dec word [time_left]
+    mov byte [hud_dirty], 1
+
+    jmp .chk_values
+
+.time_up:
+    call KillMario
+
+    cmp byte [game_state], STATE_PLAYING
+    jne .chk_values
+
+    mov word [time_left], LEVEL_TIME
+
+.chk_values:
+    mov ax, [score_lo]
+
+    cmp ax, [prev_hud_score]
+    jne .mark_dirty
+
+    mov al, [coins]
+    cmp al, [prev_hud_coins]
+    jne .mark_dirty
+
+    mov al, [lives]
+    cmp al, [prev_hud_lives]
+    jne .mark_dirty
+
+    cmp byte [hud_dirty], 1
+    jne near .uth_done
+
+.mark_dirty:
+    mov byte [hud_dirty], 1
+
+    mov ax, [score_lo]
+    mov [prev_hud_score], ax
+
+    mov al, [coins]
+    mov [prev_hud_coins], al
+
+    mov al, [lives]
+    mov [prev_hud_lives], al
+
+    ; Draw HUD background
+    push 0
+    push 0
+    push SCREEN_W
+    push HUD_HEIGHT
+    push COL_HUD
+    call FillRect
+
+    ; Draw HUD labels
+    mov si, str_hud_labels
+    mov bx, 16
+    mov dx, 1
+    mov cl, COL_TEXT
+    call DrawString
+
+    ; Display score
+    mov ax, [score_lo]
+    mov bx, 16
+    mov ch, 6
+    call DrawNumber
+
+    ; Display coins
+    mov al, [coins]
+    xor ah, ah
+    mov bx, 96
+    mov ch, 2
+    call DrawNumber
+
+    ; Display remaining lives
+    mov al, [lives]
+    xor ah, ah
+    mov bx, 144
+    mov ch, 2
+    call DrawNumber
+
+    ; Display remaining time
+    mov ax, [time_left]
+    mov bx, 186
+    mov ch, 3
+    call DrawNumber
+
+.uth_done:
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
 
 AddScore:
     add [score_lo], ax              ; add lower 16 bits
@@ -2846,16 +3148,18 @@ KillMario:
 .game_over:
     mov byte [game_state], STATE_GAMEOVER ; switch to Game Over state
     ret
-
 ; Temporary phase test entry point
 start:
     push cs
     pop ds
     cld
+
     call PhaseTestBuffer
     jc PhaseTestNoMemory
+
     call SetVideoMode
     call InstallHandlers
+    call InitUI
     call ResetMap
     call InitMario
     call InitEnemies
@@ -2871,7 +3175,7 @@ start:
     cmp byte [game_state], STATE_PLAYING
     je .playing
 
-    ; Enter resets after game over
+    ; Restart game using Enter
     mov al, SC_ENTER
     call IsKeyDown
     jz .draw
@@ -2883,6 +3187,7 @@ start:
     mov word [time_left], LEVEL_TIME
     mov byte [sec_ticks], 0
 
+    call InitUI
     call ResetMap
     call InitMario
     call InitEnemies
@@ -2899,8 +3204,14 @@ start:
     call RenderLevel
     call DrawEnemies
     call DrawMario
+
+    mov byte [hud_dirty], 1
+    call UpdateTimerAndHUD
+
     call FlipFullBuffer
+
     jmp .loop
+
 PhaseTestExit:
     call RestoreHandlers
     call StopSound
