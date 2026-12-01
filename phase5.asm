@@ -3151,19 +3151,184 @@ UpdateSound:
     ret
 
 ; Early dependency from Module 15: life-loss helper
+; Module 15: Final Game Integration
+
 KillMario:
     push si
     mov si, sfx_hurt
     call PlaySound
     pop si
-    dec byte [lives]                ; subtract 1 life
-    jz .game_over                   ; 0 lives left -> trigger Game Over
-    call InitMario                  ; lives remaining -> reset at level start
+
+    dec byte [lives]
+    jz .game_over
+
+    call InitMario
+
+    mov word [time_left], LEVEL_TIME
+    mov byte [sec_ticks], 0
+    mov byte [hud_dirty], 1
+
     ret
+
 .game_over:
-    mov byte [game_state], STATE_GAMEOVER ; switch to Game Over state
+    mov byte [game_state], STATE_GAMEOVER
+    mov byte [hud_dirty], 1
     ret
-; Temporary phase test entry point
+; Final Game Integration
+
+str_victory db "LEVEL COMPLETE", 0
+str_gameover db "GAME OVER", 0
+str_paused db "GAME PAUSED", 0
+str_restart db "PRESS ENTER TO RESTART", 0
+str_resume db "PRESS P TO RESUME", 0
+
+pause_pressed db 0
+
+
+; Initialize a new game
+NewGame:
+    call StopSound
+
+    mov byte [lives], START_LIVES
+    mov word [score_lo], 0
+    mov word [score_hi], 0
+    mov byte [coins], 0
+
+    mov word [time_left], LEVEL_TIME
+    mov byte [sec_ticks], 0
+    mov byte [pause_pressed], 0
+
+    call InitUI
+    call ResetMap
+    call InitMario
+    call InitEnemies
+
+    ret
+
+
+; Check whether Mario reached the flagpole
+CheckWinCondition:
+    cmp byte [game_state], STATE_PLAYING
+    jne .done
+
+    mov ax, [mario_x]
+    add ax, 8
+
+    cmp ax, 55 * TILE_SIZE
+    jb .done
+
+    mov byte [game_state], STATE_WIN
+
+    mov word [mario_vx], 0
+    mov word [mario_vy], 0
+
+    push ax
+    push dx
+    push si
+
+    mov ax, 1000
+    xor dx, dx
+    call AddScore
+
+    mov si, sfx_win
+    call PlaySound
+
+    pop si
+    pop dx
+    pop ax
+
+.done:
+    ret
+
+
+; Handle pause and resume
+HandlePause:
+    mov al, SC_P
+    call IsKeyDown
+    jz .released
+
+    cmp byte [pause_pressed], 1
+    je .done
+
+    mov byte [pause_pressed], 1
+
+    cmp byte [game_state], STATE_PLAYING
+    je .pause
+
+    cmp byte [game_state], STATE_PAUSED
+    jne .done
+
+    mov byte [game_state], STATE_PLAYING
+    ret
+
+.pause:
+    mov byte [game_state], STATE_PAUSED
+    call StopSound
+    ret
+
+.released:
+    mov byte [pause_pressed], 0
+
+.done:
+    ret
+
+
+; Draw message for current game state
+DrawGameMessage:
+    cmp byte [game_state], STATE_WIN
+    je .victory
+
+    cmp byte [game_state], STATE_GAMEOVER
+    je .gameover
+
+    cmp byte [game_state], STATE_PAUSED
+    je .paused
+
+    ret
+
+.victory:
+    mov si, str_victory
+    jmp .show
+
+.gameover:
+    mov si, str_gameover
+    jmp .show
+
+.paused:
+    mov si, str_paused
+
+.show:
+    push 45
+    push 72
+    push 230
+    push 48
+    push 0
+    call FillRect
+
+    mov bx, 118
+    mov dx, 84
+    mov cl, COL_TEXT
+    call DrawString
+
+    cmp byte [game_state], STATE_PAUSED
+    je .resume_text
+
+    mov si, str_restart
+    jmp .instruction
+
+.resume_text:
+    mov si, str_resume
+
+.instruction:
+    mov bx, 92
+    mov dx, 102
+    mov cl, COL_TEXT
+    call DrawString
+
+    ret
+
+
+; Main program entry point
 start:
     push cs
     pop ds
@@ -3174,47 +3339,45 @@ start:
 
     call SetVideoMode
     call InstallHandlers
-    call InitUI
-    call ResetMap
-    call InitMario
-    call InitEnemies
+    call NewGame
 
+
+; Main game loop
 .loop:
     call WaitNextFrame
     call UpdateSound
 
+    ; ESC exits the game
     mov al, SC_ESC
     call IsKeyDown
     jnz PhaseTestExit
 
+    ; Handle pause and resume
+    call HandlePause
+
     cmp byte [game_state], STATE_PLAYING
     je .playing
 
-    ; Restart game using Enter
+    cmp byte [game_state], STATE_PAUSED
+    je .draw
+
+    ; ENTER restarts after victory or game over
     mov al, SC_ENTER
     call IsKeyDown
     jz .draw
-    call StopSound
 
-    mov byte [lives], START_LIVES
-    mov word [score_lo], 0
-    mov word [score_hi], 0
-    mov byte [coins], 0
-    mov word [time_left], LEVEL_TIME
-    mov byte [sec_ticks], 0
-
-    call InitUI
-    call ResetMap
-    call InitMario
-    call InitEnemies
-
+    call NewGame
     jmp .draw
+
 
 .playing:
     call UpdateMarioPhysics
     call UpdateEnemies
     call CheckMarioEnemyCollisions
+    call CheckWinCondition
 
+
+; Render complete game frame
 .draw:
     call PhaseTestClear
     call RenderLevel
@@ -3224,6 +3387,7 @@ start:
     mov byte [hud_dirty], 1
     call UpdateTimerAndHUD
 
+    call DrawGameMessage
     call FlipFullBuffer
 
     jmp .loop
