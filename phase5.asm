@@ -2700,7 +2700,7 @@ prev_hud_score  dw 0FFFFh
 prev_hud_coins  db 0FFh
 prev_hud_lives  db 0FFh
 
-str_hud_labels  db "SCORE       COINS   LIVES   TIME", 0
+str_hud_labels  db "SCORE       COINS   LIVES   TIME HP", 0
 
 ; 5x7 Bitmap Font
 font_5x7:
@@ -2895,6 +2895,57 @@ DrawNumber:
 
 
 ; Update timer and HUD values
+; Display complete 32-bit score as six digits
+DrawFullScore:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+
+    mov si, [score_lo]
+    mov di, [score_hi]
+    mov cx, 10
+    mov bp, 6
+
+.divide:
+    xor dx, dx
+    mov ax, di
+    div cx
+    mov di, ax
+
+    mov ax, si
+    div cx
+    mov si, ax
+
+    add dl, '0'
+    push dx
+
+    dec bp
+    jnz .divide
+
+    mov bp, 6
+    mov cl, COL_TEXT
+    mov dx, 8
+
+.display:
+    pop ax
+    call DrawChar8
+
+    add bx, 6
+    dec bp
+    jnz .display
+
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
 UpdateTimerAndHUD:
     push ax
     push bx
@@ -2972,32 +3023,36 @@ UpdateTimerAndHUD:
     mov cl, COL_TEXT
     call DrawString
 
-    ; Display score
-    mov ax, [score_lo]
+       ; Display complete score
     mov bx, 16
-    mov ch, 6
-    call DrawNumber
+    call DrawFullScore
 
     ; Display coins
     mov al, [coins]
     xor ah, ah
-    mov bx, 96
+    mov bx, 76
     mov ch, 2
     call DrawNumber
 
     ; Display remaining lives
     mov al, [lives]
     xor ah, ah
-    mov bx, 144
+    mov bx, 124
     mov ch, 2
     call DrawNumber
 
     ; Display remaining time
     mov ax, [time_left]
-    mov bx, 186
+    mov bx, 172
     mov ch, 3
     call DrawNumber
 
+    ; Display current health
+    mov al, [hp]
+    xor ah, ah
+    mov bx, 220
+    mov ch, 1
+    call DrawNumber
 .uth_done:
     pop si
     pop dx
