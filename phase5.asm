@@ -5,7 +5,7 @@
 ORG 100h
 jmp start                       ; skip the data below, start running at "start"
 ; ============================================================
-; ===== CONSTANTS =====
+; =====  CONSTANTS =====
 ; ============================================================
 
 ; ---- screen and level ----
