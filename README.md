@@ -71,38 +71,44 @@ All three members used their individual GitHub accounts. The module integration 
 
 - NASM Assembler
 - DOSBox Emulator
-- Final source file: phase5.asm
 
-### Step 1: Mount the Project Folder
+### Step 1: Download the Project
+
+Download the repository and extract it into a folder.
+
+Make sure NASM is available in the project directory or
+configured in the system PATH.
+
+### Step 2: Mount the Project Folder
 
 Open DOSBox and enter:
 
 ```dos
-mount c C:\COAL_PROJECT1
+mount c C:\COAL_PROJECT1\COAL_PROJECT1
 c:
 ```
 
-Replace the folder path with the actual project directory on your computer.
+Replace the folder path with your actual project location.
 
-### Step 2: Assemble the Program
+### Step 3: Compile the Game
 
-If a DOS-compatible NASM executable is available inside the mounted directory, enter:
-
-```dos
-nasm -f bin phase5.asm -o mario.com
-```
-
-Alternatively, use NASM in Windows to generate mario.com before opening DOSBox.
-
-### Step 3: Run the Game
+Using a DOS-compatible NASM executable, enter:
 
 ```dos
-mario.com
+nasm -f bin src\mario.asm -o MARIO.COM -i src\
 ```
 
-### Step 4: Exit the Game
+Alternatively, run build.bat from the project directory
+using a compatible NASM installation.
 
-Press the Escape key to exit the game and return to DOS.
+### Step 4: Run the Game
+
+```dos
+MARIO.COM
+```
+
+Press Enter to start the game.
+Press Escape to exit to DOS.
 
 ## 6. Game Controls
 
@@ -293,17 +299,43 @@ Compliance with the manual's exact control definitions and complete gameplay spe
 
 ## 18. Project Files
 
-| File | Description |
-|---|---|
-| phase1.asm | Program foundation, video mode and level map |
-| phase2.asm | Sprite rendering, frame buffer and camera scrolling |
-| phase3.asm | Keyboard and timer interrupt handling |
-| phase4.asm | Player physics, collisions, enemies, power-ups and HUD |
-| phase5.asm | Final sound, game integration and HUD improvements |
-| README.md | Project documentation and instructions |
+```text
+super-mario-engine/
+|
+|-- phases/
+|   |-- phase1.asm
+|   |-- phase2.asm
+|   |-- phase3.asm
+|   |-- phase4.asm
+|   |-- phase5.asm
+|
+|-- src/
+|   |-- mario.asm
+|   |-- video.asm
+|   |-- level.asm
+|   |-- sprites.asm
+|   |-- camera.asm
+|   |-- input.asm
+|   |-- physics.asm
+|   |-- collide.asm
+|   |-- enemies.asm
+|   |-- items.asm
+|   |-- ui.asm
+|   |-- sound.asm
+|   |-- states.asm
+|   |-- polish.asm
+|
+|-- build.bat
+|-- README.md
+```
 
-The phase files are retained to preserve the development history of the project.
+The src directory contains the modular game source code.
 
+The phases directory preserves the five development
+stages and module integration history.
+
+The build.bat file assembles the modular source code
+into the MARIO.COM executable.
 ## 19. GitHub Collaboration
 
 The project uses a shared GitHub repository with three individual contributors.
@@ -320,16 +352,15 @@ Original source attribution is preserved in the assembly files. The repository h
 
 ## 21. Testing Status
 
-Final compilation and complete DOSBox gameplay testing are pending verification.
+- Assembler: NASM 0.98.38
+- Emulator: DOSBox 0.74-3
+- Source code compilation: Successful
+- Game launch: Successful
+- Title screen rendering: Successful
+- Initial HUD rendering: Successful
 
-The final testing process will cover movement, jumping, collisions, enemies, power-ups, scoring, sound, pause, restart, victory and clean exit.
-
----
-
-Computer Organization and Assembly Language (COAL)
-
-Semester Project - Mario Engine 8086
-
+The modular source code was successfully compiled
+and executed in DOSBox.
 **Team Members**
 
 - Hadiya Aamer - 25F-0008
